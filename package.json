@@ -1,0 +1,13 @@
+{
+  "name": "300sc-learning",
+  "version": "1.0.0",
+  "description": "Practice site for the SC-300 exam",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "lock": "node lock.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
