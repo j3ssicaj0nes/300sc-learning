@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),app=$('app'),crumb=$('crumb'),LEARN=25,S
 let D=window.SC300,ses=null,armed=false,tick=null;
 const KEY='sc300-oefenen';
 const load=()=>{try{return JSON.parse(localStorage.getItem(KEY))||{}}catch(e){return{}}};
-const st=Object.assign({mode:'practice',mix:false,old:true,size:25,theme:'system',r:{},log:[],days:{},cur:null},load());
+const st=Object.assign({mode:'practice',mix:false,old:true,size:25,theme:'system',rate:2,r:{},log:[],days:{},cur:null},load());
 if(st.mode==='leren')st.mode='learn';if(st.mode==='oefenen')st.mode='practice';
 for(const n in st.r)if(typeof st.r[n]==='number')st.r[n]={g:st.r[n]?1:0,b:st.r[n]?0:1,l:st.r[n]};
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}};
@@ -31,7 +31,7 @@ const bar=(g,b,t)=>el('div',{class:'bar'},el('i',{style:`width:${g/t*100}%`}),el
 
 /* ---------- start screen ---------- */
 function home(){
-  clearInterval(tick);ses=null;crumb.textContent='';app.replaceChildren();
+  hush();clearInterval(tick);ses=null;crumb.textContent='';app.replaceChildren();
   const P=pool(),wrong=P.filter(q=>last(q)===0),done=P.filter(q=>last(q)!=null).length,c=st.cur;
   const chk=(k,t)=>{const i=el('input',{type:'checkbox',onchange:e=>{st[k]=e.target.checked;save();home()}});i.checked=st[k];return el('label',{},i,t)};
   if(c){const n=c.ns.filter(x=>c.a[x]&&c.a[x].done).length;
@@ -56,7 +56,7 @@ function home(){
 /* ---------- progress ---------- */
 function streak(){let n=0,d=new Date();if(!st.days[today(d)])d.setDate(d.getDate()-1);while(st.days[today(d)]){n++;d.setDate(d.getDate()-1)}return n}
 function progress(){
-  clearInterval(tick);ses=null;crumb.textContent='';window.scrollTo(0,0);
+  hush();clearInterval(tick);ses=null;crumb.textContent='';window.scrollTo(0,0);
   const A=D.q,seen=A.filter(q=>last(q)!=null),ok=seen.filter(q=>last(q)===1).length;
   let g=0,b=0;for(const n in st.r){g+=st.r[n].g;b+=st.r[n].b}
   const box=(v,t)=>el('div',{},el('b',{},v),el('span',{},t)),td=st.days[today()]||0;
@@ -72,10 +72,50 @@ function progress(){
     el('div',{class:'row big'},el('button',{class:'btn p',disabled:!weak.length,onclick:()=>{st.mode='practice';save();start(weak,'Most missed')}},'Practice these'),el('button',{class:'btn',onclick:home},'Back to sets'),
       el('button',{class:'btn',onclick:()=>{if(armed){st.r={};st.log=[];st.days={};st.cur=null;save();armed=false}else armed=true;progress()}},armed?'Are you sure? Click again to reset':'Reset progress')))}
 
+/* ---------- read aloud (Learn) ---------- */
+const synth=window.speechSynthesis,RATES=[1,1.25,1.5,1.75,2];
+let rd={on:false,k:0,id:0,err:''},wake=null;
+const awake=async on=>{try{if(on&&!wake){wake=await navigator.wakeLock.request('screen');wake.onrelease=()=>wake=null;if(!rd.on)wake.release()}else if(!on&&wake)wake.release()}catch(e){}};
+// Short pieces: some browsers cut off long speech, and pausing resumes at the current piece.
+const pieces=t=>t.replace(/https?:\/\/\S+/g,'link').replace(/^\s*(?:[•✔◦-]|o(?=\s|[A-Z]))\s*/,'').split(/(?<=[.!?:;])\s+/).flatMap(s=>s.match(/\S[\s\S]{0,199}(?=\s|$)|\S{1,200}/g)||[]);
+function script(q){
+  const f=q.f,text=b=>(b||[]).filter(x=>x.t).map(x=>x.t),pics=b=>(b||[]).some(x=>x.i),out=['Question '+(ses.i+1)+'.',...text(q.q)];
+  if(pics(q.q))out.push('There is an exhibit on the screen.');
+  out.push('Answer.');
+  if(q.o)out.push(...q.o.filter(o=>q.a.includes(o[0])).map(o=>o[1]));
+  else if(q.yn)out.push(...[...q.yn].map((v,j)=>'Statement '+(j+1)+': '+(v==='Y'?'Yes':'No')+'.'));
+  else if(f&&f.now)out.push(f.now);
+  else{out.push(...text(q.s));if(pics(q.s))out.push('The answer is in the image on the screen.')}
+  if(f&&f.now&&(q.o||q.yn))out.push(f.now);
+  if(f&&f.why)out.push(f.why);
+  // A corrected answer makes the explanation from the PDF wrong, so skip it.
+  if(!(f&&(f.was||f.now))&&text(q.e).length)out.push('Explanation.',...text(q.e));
+  return out.flatMap(pieces)}
+const voice=()=>{const v=synth.getVoices().filter(x=>/^en[-_]/i.test(x.lang));return v.find(x=>x.localService&&/US/i.test(x.lang))||v.find(x=>x.localService)||null};
+function hush(){rd.on=false;rd.k=0;rd.id++;rd.err='';if(synth)synth.cancel();awake(false)}
+function say(){
+  const id=++rd.id,P=script(ses.list[ses.i]);synth.cancel();
+  const step=()=>{
+    if(id!==rd.id)return;
+    if(rd.k>=P.length){rd.k=0;if(ses.i<ses.list.length-1)return go(ses.i+1);hush();return drawReader()}
+    const u=rd.u=new SpeechSynthesisUtterance(P[rd.k]),v=voice();u.lang=v?v.lang:'en-US';if(v)u.voice=v;u.rate=st.rate;
+    u.onend=()=>{if(id===rd.id){rd.k++;step()}};
+    u.onerror=()=>{if(id===rd.id){hush();rd.err='This browser could not read the text aloud.';drawReader()}};
+    synth.speak(u)};
+  step()}
+function toggleRead(){rd.err='';rd.on=!rd.on;awake(rd.on);if(rd.on)say();else{rd.id++;synth.cancel()}drawReader()}
+function drawReader(){const h=$('reader');if(!h)return;
+  if(!synth)return h.replaceChildren(el('span',{class:'mut'},'This browser cannot read text aloud.'));
+  const focus=document.activeElement&&document.activeElement.id==='read';
+  const s=el('select',{onchange:e=>{st.rate=+e.target.value;save();if(rd.on)say()}},RATES.map(r=>el('option',{value:r},r+'x')));s.value=String(st.rate);
+  h.replaceChildren(el('button',{class:'btn p',id:'read',onclick:toggleRead},rd.on?'Pause':rd.k?'Continue reading':'Read aloud'),el('label',{},'Speed ',s),
+    el('span',{class:'mut',role:'status'},rd.err||(rd.on?'Continues with the next question by itself.':'')));
+  if(focus)$('read').focus()}
+
 /* ---------- a session ---------- */
 const keep=()=>{if(ses&&!isLearn()){st.cur={name:ses.name,ns:ses.list.map(q=>q.n),i:ses.i,x:ses.x,a:ses.a};save()}};
 function clock(){clearInterval(tick);if(!isLearn())tick=setInterval(()=>{if(document.hidden)return;ses.x++;const t=$('time');if(t)t.textContent=dur(ses.x);if(ses.x%15===0)keep()},1000)}
-function start(list,name){armed=false;if(!list.length)return;
+function start(list,name){armed=false;if(!list.length)return;hush();
   ses={name,list:st.mix?shuffle(list):list,i:0,a:{},x:0};window.scrollTo(0,0);clock();show()}
 function resume(){const c=st.cur,by=new Map(D.q.map(q=>[q.n,q]));st.mode='practice';
   ses={name:c.name,list:c.ns.map(n=>by.get(n)).filter(Boolean),i:c.i,a:c.a,x:c.x||0};clock();show()}
@@ -94,6 +134,7 @@ function show(){
   if(!learn){const[g,b]=count();app.append(el('div',{class:'trk'},bar(g,b,list.length),el('p',{},el('span',{},`${g+b} of ${list.length} answered`),el('span',{class:'g'},`${g} correct`),el('span',{class:'r'},`${b} wrong`),el('span',{},`Score ${pct(g,g+b)}`),el('span',{id:'time'},dur(ses.x)))))}
   const nav=el('div',{class:'nav'},list.map((x,j)=>{const s=ses.a[x.n];return el('button',{class:(j===i?'cur ':'')+(!learn&&s&&s.done?(s.ok?'ok':'no'):''),'aria-label':'Go to question '+(j+1),'aria-current':j===i&&'step',onclick:()=>go(j)},String(j+1))}));
   app.append(nav);const cu=nav.children[i];nav.scrollLeft=cu.offsetLeft-nav.offsetLeft-nav.clientWidth/2+20;
+  if(learn){app.append(el('div',{class:'reader',id:'reader'}));drawReader()}
   const c=el('div',{class:'card'});app.append(c);
   c.append(el('div',{class:'top'},`Question ${i+1} of ${list.length}`,el('span',{class:'sp'}),`No. ${q.n} in the PDF`));
   if(q.old)c.append(el('div',{class:'note',style:'margin:0 0 14px'},el('b',{},'Retired topic'),el('p',{},'Permissions Management no longer exists and is not in the current study guide.')));
@@ -133,14 +174,15 @@ function answer(c,q,a,graded){
     c.append(el('details',{open:only},el('summary',{},ch?'Explanation from the PDF (for the original answer)':'Explanation from the PDF'),body(q.e)))}
 }
 function finish(q,a,ok){a.done=true;a.ok=ok;const r=st.r[q.n]||(st.r[q.n]={g:0,b:0,l:0});ok?r.g++:r.b++;r.l=ok?1:0;st.days[today()]=(st.days[today()]||0)+1;save();show();const e=app.querySelector('.res');if(e)e.scrollIntoView({block:'center'})}
-function go(j){ses.i=j;window.scrollTo(0,0);show()}
+function go(j){ses.i=j;rd.k=0;window.scrollTo(0,0);show();if(rd.on)say()}
 function next(){if(ses.i<ses.list.length-1)go(ses.i+1);else if(isLearn())home();else score()}
 function score(){clearInterval(tick);const L=ses.list,n=ses.name,[g,b]=count(),x=ses.x,no=L.filter(q=>ses.a[q.n]&&ses.a[q.n].done&&!ses.a[q.n].ok),open=L.length-g-b;
   if(g+b){st.log.unshift({d:Date.now(),n,t:L.length,g,b,s:open,x});st.log=st.log.slice(0,200)}st.cur=null;save();ses=null;
   crumb.textContent=n+' · Result';app.replaceChildren(el('div',{class:'card'},el('h1',{},`${g} of ${L.length} correct (${pct(g,L.length)})`),bar(g,b,L.length),el('p',{class:'mut',style:'margin-top:10px'},`${b} wrong, ${open} skipped, ${dur(x)}.`),
     el('div',{class:'row big'},el('button',{class:'btn p',disabled:!no.length,onclick:()=>start(no,n.replace(/, mistakes$/,'')+', mistakes')},'Practice your mistakes'),el('button',{class:'btn',onclick:()=>start(L,n)},'Repeat this session'),el('button',{class:'btn',onclick:progress},'View progress'),el('button',{class:'btn',onclick:home},'Back to sets'))));window.scrollTo(0,0)}
 $('home').onclick=()=>D?home():pick();$('prog').onclick=()=>{armed=false;D?progress():pick()};
-addEventListener('pagehide',keep);
+addEventListener('pagehide',()=>{keep();hush()});
+addEventListener('visibilitychange',()=>{if(!document.hidden&&rd.on)awake(true)});
 addEventListener('keydown',e=>{if(!ses||e.ctrlKey||e.metaKey||e.altKey||e.target.matches('select,input')||document.querySelector('dialog[open]'))return;
   if(e.key==='ArrowRight'){if(ses.i<ses.list.length-1)go(ses.i+1)}else if(e.key==='ArrowLeft'&&ses.i)go(ses.i-1);
   else if(/^[1-8]$/.test(e.key)){const b=app.querySelectorAll('.opt')[e.key-1];if(b&&!b.disabled)b.click()}
