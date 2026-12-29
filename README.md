@@ -3,6 +3,7 @@
 A practice site for the SC-300 exam (Microsoft Identity and Access Administrator).
 
 - **Learn:** see each question with the answer and explanation, in sets of 25
+- **Explanations:** short and in simple Dutch, with the exam terms in English; the questions stay in English
 - **Read aloud:** in Learn, listen to the question, answer and explanation at up to 2x speed; it continues with the next question by itself
 - **Practice:** sessions of 10, 20, 25, 30 or 50 questions, with shuffled answers
 - **Progress:** score, session history, streak and most missed questions

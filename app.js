@@ -87,18 +87,19 @@ function script(q){
   else if(f&&f.now)out.push(f.now);
   else{out.push(...text(q.s));if(pics(q.s))out.push('The answer is in the image on the screen.')}
   if(f&&f.now&&(q.o||q.yn))out.push(f.now);
-  if(f&&f.why)out.push(f.why);
-  // A corrected answer makes the explanation from the PDF wrong, so skip it.
-  if(!(f&&(f.was||f.now))&&text(q.e).length)out.push('Explanation.',...text(q.e));
-  return out.flatMap(pieces)}
-const voice=()=>{const v=synth.getVoices().filter(x=>/^en[-_]/i.test(x.lang));return v.find(x=>x.localService&&/US/i.test(x.lang))||v.find(x=>x.localService)||null};
+  // The explanations are in Dutch, the rest is in English.
+  const nl=f&&f.why?[f.why]:[],tag=(a,l)=>a.flatMap(pieces).map(t=>({t,l}));
+  if(text(q.e).length)nl.push('Uitleg.',...text(q.e));
+  return [...tag(out,'en'),...tag(nl,'nl')]}
+const LANG={en:'en-US',nl:'nl-NL'};
+const voice=l=>{const v=synth.getVoices().filter(x=>x.localService&&x.lang.toLowerCase().startsWith(l));return v.find(x=>x.lang.replace('_','-')===LANG[l])||v[0]||null};
 function hush(){rd.on=false;rd.k=0;rd.id++;rd.err='';if(synth)synth.cancel();awake(false)}
 function say(){
   const id=++rd.id,P=script(ses.list[ses.i]);synth.cancel();
   const step=()=>{
     if(id!==rd.id)return;
     if(rd.k>=P.length){rd.k=0;if(ses.i<ses.list.length-1)return go(ses.i+1);hush();return drawReader()}
-    const u=rd.u=new SpeechSynthesisUtterance(P[rd.k]),v=voice();u.lang=v?v.lang:'en-US';if(v)u.voice=v;u.rate=st.rate;
+    const u=rd.u=new SpeechSynthesisUtterance(P[rd.k].t),l=P[rd.k].l,v=voice(l);u.lang=v?v.lang:LANG[l];if(v)u.voice=v;u.rate=st.rate;
     u.onend=()=>{if(id===rd.id){rd.k++;step()}};
     u.onerror=()=>{if(id===rd.id){hush();rd.err='This browser could not read the text aloud.';drawReader()}};
     synth.speak(u)};
@@ -167,11 +168,11 @@ function answer(c,q,a,graded){
   if(f){const n=el('div',{class:'note'},el('b',{},STL[f.st]));
     if(f.now)n.append(el('p',{class:'now'},f.now));
     if(f.was){const w=q.yn?[...f.was].map(x=>x==='Y'?'Yes':'No').join(', '):[...f.was].map(k=>q.o.find(o=>o[0]===k)[1]).join(' + ');n.append(el('p',{},'Answer in the PDF: '+w))}
-    n.append(el('p',{},f.why));if(f.src)n.append(el('p',{},el('a',{href:f.src,target:'_blank',rel:'noopener'},'Source on Microsoft Learn')));c.append(n)}
+    n.append(el('p',{lang:'nl'},f.why));if(f.src)n.append(el('p',{},el('a',{href:f.src,target:'_blank',rel:'noopener'},'Source on Microsoft Learn')));c.append(n)}
   if(img&&!q.yn){const wrong=f&&f.now;
     c.append(wrong?el('details',{},el('summary',{},'Original answer in the PDF (incorrect)'),body(q.s)):el('div',{class:'body',style:'margin-top:16px'},el('b',{},'Answer'),body(q.s)))}
-  if(q.e&&q.e.length){const only=!q.o&&!q.yn&&!img&&!(f&&f.now),ch=f&&(f.was||f.now);
-    c.append(el('details',{open:only},el('summary',{},ch?'Explanation from the PDF (for the original answer)':'Explanation from the PDF'),body(q.e)))}
+  if(q.e&&q.e.length){const only=!q.o&&!q.yn&&!img&&!(f&&f.now);
+    c.append(el('details',{open:only},el('summary',{lang:'nl'},'Uitleg'),el('div',{lang:'nl'},body(q.e))))}
 }
 function finish(q,a,ok){a.done=true;a.ok=ok;const r=st.r[q.n]||(st.r[q.n]={g:0,b:0,l:0});ok?r.g++:r.b++;r.l=ok?1:0;st.days[today()]=(st.days[today()]||0)+1;save();show();const e=app.querySelector('.res');if(e)e.scrollIntoView({block:'center'})}
 function go(j){ses.i=j;rd.k=0;window.scrollTo(0,0);show();if(rd.on)say()}
